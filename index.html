@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Bot Clash 3D - Web Edition</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <!-- LAYAR PERINGATAN ROTASI HP -->
+  <div id="portrait-warning">
+    <div class="phone-rotate">📱</div>
+    <h2>Putar HP Kamu ke Mode Horizontal (Landscape)</h2>
+    <p style="color:#94a3b8; margin-top:8px;">Game ini dirancang khusus layar horizontal agar analog dan tombol skill berfungsi optimal.</p>
+  </div>
+
+  <!-- CANVAS 3D -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- INTRO DRAMA PABRIK ROBOT & LOGIN/REGISTER -->
+  <div id="intro-screen">
+    <div class="factory-box">
+      <h2 style="color:#00f0ff; margin-bottom:10px;">⚙️ UNIT ASSEMBLY FACTORY #09</h2>
+      <div class="terminal-text" id="story-dialogue">
+        [SYSTEM BOOTING...]<br>
+        "Lengan robotik sedang merakit rangka titanium-mu... Inti energi aktif! Siapa identitasmu, Komandan?"
+      </div>
+      <input type="text" id="auth-username" class="factory-input" placeholder="Masukkan Nama Player (Unik)" />
+      <input type="password" id="auth-password" class="factory-input" placeholder="Masukkan Password Akun" />
+      <button type="button" class="btn-primary" id="btn-enter-game">MEMUAT ENGINE 3D...</button>
+      <p id="auth-status" style="color:#38bdf8; font-size:12px; margin-top:10px;">Menyiapkan modul Three.js & Cloud Firestore...</p>
+    </div>
+  </div>
+
+  <!-- HUD UTAMA -->
+  <div id="hud">
+    <div class="hud-top">
+      <div>
+        <div class="currency-bar">
+          <div class="stat-pill" id="hud-profile-trigger" onclick="openMyProfileModal()" style="cursor:pointer; border-color:#00f0ff;">🤖 <span id="hud-name">Player</span></div>
+          <div class="stat-pill gold-text">🪙 <span id="hud-coins">0</span></div>
+          <div class="stat-pill diamond-text">💎 <span id="hud-diamonds">0</span></div>
+          <div class="stat-pill power-text">⚔️ PWR: <span id="hud-power">0</span></div>
+        </div>
+        <div style="margin-top:5px; font-size:12px; color:#0f172a; font-weight:bold; background:rgba(255,255,255,0.75); display:inline-block; padding:2px 10px; border-radius:8px;">
+          📍 <span id="hud-zone">Lost Valley (World 1)</span>
+        </div>
+      </div>
+
+      <!-- MENU KANAN ATAS (TANPA TAB GACHA) -->
+      <div class="menu-buttons">
+        <button class="hud-btn" onclick="openModal('modal-bots')">🤖 Bots (<span id="hud-equip-count">0/3</span>)</button>
+        <button class="hud-btn" onclick="openModal('modal-worlds')">🌍 Travel / Space Plaza</button>
+        <button class="hud-btn" onclick="openModal('modal-quests')">📜 Story & Side Quest</button>
+      </div>
+    </div>
+
+    <!-- QUEST TRACKER -->
+    <div class="quest-box">
+      <div class="quest-title" id="tracker-title">Main Story: Kebangkitan Unit</div>
+      <div id="tracker-desc" style="color:#cbd5e1;">Kalahkan 3 musuh di Lost Valley (0/3)</div>
+    </div>
+
+    <!-- TARGET HP BAR -->
+    <div id="target-hud">
+      <div style="font-weight:bold; font-size:13px;" id="target-name">Enemy Bot</div>
+      <div class="hp-bar-bg"><div id="target-hp-fill"></div></div>
+      <div style="font-size:11px; color:#cbd5e1; margin-top:3px;" id="target-hp-text">100 / 100</div>
+    </div>
+
+    <!-- KONTROL BAWAH (ANALOG + MOUNT + SKILL) -->
+    <div class="hud-bottom">
+      <div id="joystick-zone"><div id="joystick-knob"></div></div>
+      <div class="action-buttons">
+        <button class="skill-btn btn-mount" id="btn-toggle-mount">🏍️<span>MOUNT [M]</span></button>
+        <button class="skill-btn btn-skill" id="btn-mount-skill">⚡<span>SKILL [E]</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- POPUP BOT SHOP VENDING MACHINE (MUNCUL OTOMATIS SAAT DEKAT MESIN) -->
+  <div id="bot-shop-panel">
+    <div class="bshop-header">
+      <strong style="font-size:17px;">BOT SHOP</strong>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span id="bshop-balance" style="background:#0f172a; padding:4px 10px; border-radius:12px; font-weight:bold; font-size:13px;">🪙 0</span>
+        <button class="close-btn" onclick="dismissBotShop()">X</button>
+      </div>
+    </div>
+    <div class="bshop-grid" id="bshop-preview-grid"></div>
+    <div class="bshop-pity-wrap">
+      <div class="bshop-pity-fill" id="bshop-pity-bar"></div>
+      <div class="bshop-pity-text" id="bshop-pity-label">Guaranteed Legendary Bot 0/50</div>
+    </div>
+    <div id="bshop-roll-notif" style="text-align:center; font-size:12px; font-weight:bold; min-height:18px; color:#fef08a; padding:0 10px;"></div>
+    <div class="bshop-controls">
+      <button class="bshop-btn-auto" id="bshop-auto-btn" onclick="toggleAutoGacha()">⬜ AUTO</button>
+      <button class="bshop-btn-roll bshop-btn-x10" id="bshop-roll-x10">x10</button>
+      <button class="bshop-btn-roll" id="bshop-roll-x1">x1</button>
+    </div>
+  </div>
+
+  <!-- MODAL INVENTORY BOTS (GAYA HEXAGON BOT CLASH) -->
+  <div class="modal-overlay" id="modal-bots">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🤖 BOTS INVENTORY</h3>
+        <button class="close-btn" onclick="closeModals()">X</button>
+      </div>
+      <div class="modal-body" style="padding:12px;">
+        <div class="bc-inv-layout">
+          <div class="bc-inv-left" id="bc-hex-grid"></div>
+          <div class="bc-inv-right" id="bc-detail-panel"></div>
+        </div>
+      </div>
+      <div class="bc-inv-footer">
+        <span style="font-weight:bold; font-size:13px;" id="bc-inv-count">Bots: 1/200</span>
+        <button class="btn-deploy-best" onclick="autoEquipBest()">DEPLOY BEST</button>
+        <span style="font-weight:bold; font-size:13px; color:#fde047;" id="bc-inv-power">Squad Power: 0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL WORLDS & SPACE TRADING PLAZA -->
+  <div class="modal-overlay" id="modal-worlds">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🌍 Travel & Space Trading Plaza</h3>
+        <button class="close-btn" onclick="closeModals()">X</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:14px;">
+          <button class="hud-btn" onclick="travelTo('world1')">🌲 World 1: Lost Valley (Gratis)</button>
+          <button class="hud-btn" onclick="travelTo('world2')">❄️ World 2: Frozen Cyber (500 🪙)</button>
+          <button class="hud-btn" onclick="travelTo('world3')">🌋 World 3: Searing Basin (2.500 🪙)</button>
+          <button class="hud-btn" style="background:#0c4a6e;" onclick="travelTo('plaza')">🚀 SPACE TRADING PLAZA (Multiplayer)</button>
+        </div>
+
+        <div style="border-top:2px solid #38bdf8; padding-top:10px;">
+          <h4 style="color:#fef08a; margin-bottom:6px;">🛸 Bursa Trading & Barter Space Plaza</h4>
+          <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <select id="trade-my-bot" class="factory-input" style="width:auto; flex:1;"></select>
+            <input type="number" id="trade-price-diamond" class="factory-input" style="width:130px;" placeholder="Harga 💎 (0=Barter)" />
+            <input type="text" id="trade-want-bot" class="factory-input" style="width:140px;" placeholder="Request Barter" />
+            <button class="btn-primary" style="width:auto; margin:0;" onclick="postTradeListing()">Pasang Trade</button>
+          </div>
+          <div id="plaza-listings" class="bot-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL QUESTS -->
+  <div class="modal-overlay" id="modal-quests">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>📜 Main Story & Side Quests</h3>
+        <button class="close-btn" onclick="closeModals()">X</button>
+      </div>
+      <div class="modal-body" id="quest-list-container"></div>
+    </div>
+  </div>
+
+    <!-- MODAL PROFIL KOMANDAN -->
+  <div class="modal-overlay" id="my-profile-modal" style="z-index:220;">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-header">
+        <h3>🪪 PROFIL KOMANDAN</h3>
+        <button class="close-btn" onclick="document.getElementById('my-profile-modal').style.display='none'">X</button>
+      </div>
+      <div class="modal-body">
+        <div style="background:rgba(15,23,42,0.8); padding:12px; border-radius:12px; border:1px solid #38bdf8; margin-bottom:12px;">
+          <div style="font-size:12px; color:#bae6fd;">ID Akun: <strong id="prof-account-id">-</strong></div>
+          <div style="font-size:14px; font-weight:bold; color:#fde047; margin-top:4px;" id="prof-stats-summary">Level 1 • Power: 0</div>
+        </div>
+        <label style="font-size:12px; font-weight:bold;">Ganti Nama Tampilan:</label>
+        <div style="display:flex; gap:8px; margin:6px 0 14px;">
+          <input type="text" id="prof-input-name" class="factory-input" style="margin:0;" placeholder="Nama baru..." />
+          <button class="btn-primary" style="width:auto; margin:0; padding:0 16px;" onclick="saveNewDisplayName()">SIMPAN</button>
+        </div>
+        <label style="font-size:12px; font-weight:bold;">Pilih Skin Karakter 3D:</label>
+        <div id="prof-skin-grid" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px;"></div>
+      </div>
+    </div>
+  </div>
+
+
+  <script src="./game.js"></script>
+</body>
+</html>

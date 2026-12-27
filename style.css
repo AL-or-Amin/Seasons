@@ -1,0 +1,698 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+body, html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #090d16;
+  color: #fff;
+}
+
+#game-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1;
+  display: block;
+}
+
+/* WAJIB LANDSCAPE DI HP */
+#portrait-warning {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #050811;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 20px;
+}
+
+@media screen and (orientation: portrait) and (max-width: 900px) {
+  #portrait-warning {
+    display: flex;
+  }
+}
+
+.phone-rotate {
+  font-size: 50px;
+  animation: rotatePhone 1.5s infinite ease-in-out;
+  margin-bottom: 15px;
+}
+
+@keyframes rotatePhone {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(90deg); }
+}
+
+/* INTRO PABRIK ROBOT & LOGIN/REGISTER */
+#intro-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background: radial-gradient(circle at center, #142238 0%, #060911 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.factory-box {
+  background: rgba(15, 23, 42, 0.95);
+  border: 2px solid #00f0ff;
+  border-radius: 16px;
+  padding: 24px;
+  max-width: 480px;
+  width: 95%;
+  box-shadow: 0 0 30px rgba(0, 240, 255, 0.25);
+  text-align: center;
+}
+
+.terminal-text {
+  color: #38bdf8;
+  font-family: monospace;
+  font-size: 13px;
+  min-height: 55px;
+  margin-bottom: 14px;
+  line-height: 1.5;
+}
+
+.factory-input {
+  width: 100%;
+  padding: 11px 14px;
+  margin: 7px 0;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #fff;
+  font-size: 15px;
+  outline: none;
+}
+
+.factory-input:focus {
+  border-color: #00f0ff;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #00f0ff, #0284c7);
+  border: none;
+  color: #000;
+  font-weight: 800;
+  padding: 11px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  width: 100%;
+  margin-top: 8px;
+  font-size: 14px;
+  transition: transform 0.1s;
+}
+
+.btn-primary:active {
+  transform: scale(0.97);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* HUD UTAMA */
+#hud {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 12px 16px;
+}
+
+.currency-bar {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid #334155;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-weight: bold;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gold-text { color: #facc15; }
+.diamond-text { color: #38bdf8; }
+.power-text { color: #f43f5e; }
+
+.quest-box {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  background: rgba(15, 23, 42, 0.88);
+  border-left: 4px solid #facc15;
+  padding: 9px 12px;
+  border-radius: 8px;
+  max-width: 245px;
+  pointer-events: auto;
+  font-size: 12px;
+}
+
+.quest-title {
+  font-weight: bold;
+  color: #facc15;
+  margin-bottom: 3px;
+}
+
+.menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-btn {
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid #38bdf8;
+  color: #fff;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  font-size: 13px;
+  transition: 0.15s;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.hud-btn:hover {
+  background: #0c4a6e;
+  transform: scale(1.03);
+}
+
+/* KONTROL BAWAH */
+.hud-bottom {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+#joystick-zone {
+  width: 115px;
+  height: 115px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  position: relative;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#joystick-knob {
+  width: 46px;
+  height: 46px;
+  background: rgba(0, 240, 255, 0.85);
+  border-radius: 50%;
+  position: absolute;
+  top: 32px;
+  left: 32px;
+  pointer-events: none;
+}
+
+.action-buttons {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+  align-items: center;
+}
+
+.skill-btn {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  font-weight: 800;
+  font-size: 10px;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+}
+
+.btn-mount { background: linear-gradient(135deg, #f59e0b, #b45309); }
+.btn-skill { background: linear-gradient(135deg, #8b5cf6, #5b21b6); }
+
+/* TARGET ENEMY HP BAR */
+#target-hud {
+  display: none;
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid #ef4444;
+  padding: 8px 18px;
+  border-radius: 12px;
+  text-align: center;
+  min-width: 230px;
+}
+
+.hp-bar-bg {
+  width: 100%;
+  height: 10px;
+  background: #334155;
+  border-radius: 5px;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+#target-hp-fill {
+  width: 100%;
+  height: 100%;
+  background: #ef4444;
+  transition: width 0.1s;
+}
+
+/* MODALS UMUM */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.78);
+  justify-content: center;
+  align-items: center;
+  pointer-events: auto;
+  padding: 14px;
+}
+
+.modal-card {
+  background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+  border: 4px solid #38bdf8;
+  border-radius: 18px;
+  width: 94%;
+  max-width: 800px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 45px rgba(0, 0, 0, 0.85);
+}
+
+.modal-header {
+  padding: 12px 18px;
+  background: #0c4a6e;
+  border-bottom: 3px solid #38bdf8;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.modal-body {
+  padding: 14px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.close-btn {
+  background: #ef4444;
+  border: 2px solid #fecaca;
+  color: #fff;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 900;
+}
+
+/* INVENTORY HEXAGON BOT CLASH STYLE */
+.bc-inv-layout {
+  display: flex;
+  gap: 14px;
+  height: 320px;
+}
+
+.bc-inv-left {
+  flex: 1.5;
+  background: rgba(7, 89, 133, 0.65);
+  border-radius: 12px;
+  padding: 10px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.bc-inv-right {
+  flex: 1;
+  background: rgba(12, 74, 110, 0.85);
+  border: 2px solid #38bdf8;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: center;
+}
+
+.bc-hex-slot {
+  aspect-ratio: 1 / 1.08;
+  position: relative;
+  cursor: pointer;
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 6px;
+  transition: transform 0.12s;
+}
+
+.bc-hex-slot:hover { transform: scale(1.06); }
+.bc-hex-slot.selected { filter: brightness(1.22); transform: scale(1.08); }
+
+.bc-hex-Common { background: linear-gradient(180deg, #9ca3af, #4b5563); }
+.bc-hex-Rare { background: linear-gradient(180deg, #3b82f6, #1d4ed8); }
+.bc-hex-Epic { background: linear-gradient(180deg, #c084fc, #7e22ce); }
+.bc-hex-Legendary { background: linear-gradient(180deg, #fde047, #d97706); color: #1e293b; }
+.bc-hex-Mythic { background: linear-gradient(180deg, #22d3ee, #0284c7); box-shadow: inset 0 0 15px #fff; }
+
+.bc-equipped-badge {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  background: #22c55e;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+}
+
+.bc-inv-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #0c4a6e;
+  padding: 10px 16px;
+  border-top: 2px solid #38bdf8;
+}
+
+.btn-deploy-best {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  border: 2px solid #fef08a;
+  color: #fff;
+  text-shadow: 1px 1px 2px #000;
+  font-weight: 900;
+  padding: 8px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* POPUP BOT SHOP VENDING MACHINE (MUNCUL SAAT DEKAT MESIN) */
+#bot-shop-panel {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 85;
+  width: 92%;
+  max-width: 450px;
+  background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
+  border: 4px solid #38bdf8;
+  border-radius: 18px;
+  box-shadow: 0 12px 45px rgba(0, 0, 0, 0.85);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.bshop-header {
+  background: #0c4a6e;
+  padding: 10px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 3px solid #38bdf8;
+}
+
+.bshop-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px 14px 8px;
+}
+
+.bshop-item {
+  width: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bshop-hex {
+  width: 88px;
+  height: 94px;
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  font-size: 32px;
+}
+
+.bshop-rate-tag {
+  background: rgba(15, 23, 42, 0.85);
+  color: #fff;
+  font-weight: 900;
+  font-size: 12px;
+  padding: 2px 12px;
+  border-radius: 8px;
+  margin-top: -10px;
+  z-index: 2;
+  border: 1px solid #38bdf8;
+}
+
+.bshop-pity-wrap {
+  margin: 8px 20px;
+  background: #0c4a6e;
+  border: 2px solid #38bdf8;
+  border-radius: 10px;
+  height: 22px;
+  position: relative;
+  overflow: hidden;
+}
+
+.bshop-pity-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22d3ee, #38bdf8);
+  width: 0%;
+  transition: width 0.2s;
+}
+
+.bshop-pity-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  text-shadow: 1px 1px 2px #000;
+}
+
+.bshop-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  background: rgba(12, 74, 110, 0.65);
+}
+
+.bshop-btn-auto {
+  background: #1e293b;
+  border: 2px solid #94a3b8;
+  color: #fff;
+  font-weight: 900;
+  padding: 8px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.bshop-btn-auto.active {
+  background: #22c55e;
+  border-color: #bbf7d0;
+  color: #052e16;
+}
+
+.bshop-btn-roll {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  border: 2px solid #bae6fd;
+  color: #fff;
+  font-weight: 900;
+  padding: 8px 14px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 13px;
+  text-shadow: 1px 1px 2px #000;
+}
+
+.bshop-btn-x10 {
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  border: 2px solid #fef08a;
+}
+
+/* TRADING & QUEST CARDS */
+.bot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.bot-card {
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid #38bdf8;
+  border-radius: 12px;
+  padding: 10px;
+  text-align: center;
+}
+
+/* =========================================================
+   FIX LAYOUT LIVE TRADE 2 KOLOM SEJAJAR & CUSTOM SCROLLBAR
+   ========================================================= */
+
+.gt-trade-box {
+  width: 95% !important;
+  max-width: 860px !important;
+  overflow: hidden !important;
+}
+
+.gt-trade-columns {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 12px !important;
+  padding: 12px !important;
+  width: 100% !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+}
+
+.gt-side {
+  min-width: 0 !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+}
+
+.gt-currency-row {
+  display: grid !important;
+  grid-template-columns: auto 1fr auto 1fr !important;
+  gap: 6px !important;
+  align-items: center !important;
+  width: 100% !important;
+}
+
+.gt-currency-row input {
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+.gt-slots-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  min-height: 74px !important;
+  max-height: 110px !important;
+  overflow-y: auto !important;
+}
+
+.gt-slot-item {
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Ganti horizontal scroll bag menjadi grid kecil vertikal yang clean */
+.gt-bag-picker {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)) !important;
+  gap: 6px !important;
+  max-height: 82px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding: 6px 4px !important;
+}
+
+.gt-bag-chip {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  text-align: center !important;
+  font-size: 11px !important;
+  padding: 5px 6px !important;
+}
+
+/* =========================================================
+   CLEAN CUSTOM SCROLLBAR (TIPIS & FUTURISTIK)
+   ========================================================= */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #00f0ff;
+}
+
+/* Firefox Scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 rgba(15, 23, 42, 0.5);
+}
