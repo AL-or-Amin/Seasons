@@ -1914,3 +1914,209 @@ if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
   if (unsubPlazaPlayers) { unsubPlazaPlayers(); unsubPlazaPlayers = null; }
   startPlazaMultiplayerSync();
 }
+
+// =========================================================================
+// CLEAN FIX V2: REALTIME PLAZA MOVEMENT, CLICKABLE CHARACTER (ANTI-NAMETAG
+// BLOCK), & INSTANT DESPAWN ON WORLD TRAVEL
+// (GANTI BLOK CLEAN FIX SEBELUMNYA DI PALING BAWAH game.js)
+// =========================================================================
+
+// 1. HAPUS DATA PLAZA DI BACKGROUND SAAT KELUAR PLAZA
+function removeSelfFromPlaza() {
+  if (!db || !playerData || !playerData.username) return;
+  db.collection("plaza_online").doc(playerData.username.toLowerCase()).delete().catch(() => {});
+}
+
+// 2. TRAVEL WORLD INSTAN & BERSIHKAN KARAKTER DARI PLAZA
+window.travelTo = function(zoneId) {
+  if (zoneId === 'world2' && !playerData.unlockedZones.includes('world2')) {
+    if (playerData.coins < 500) return alert("Butuh 500 Coins!");
+    playerData.coins -= 500;
+    playerData.unlockedZones.push('world2');
+  }
+  if (zoneId === 'world3' && !playerData.unlockedZones.includes('world3')) {
+    if (playerData.coins < 2500) return alert("Butuh 2.500 Coins!");
+    playerData.coins -= 2500;
+    playerData.unlockedZones.push('world3');
+  }
+
+  if (playerData.zone === 'plaza' && zoneId !== 'plaza') {
+    removeSelfFromPlaza();
+  }
+
+  playerData.zone = zoneId;
+  loadZoneEnvironment(zoneId);
+  closeModals();
+  updateHUD();
+  savePlayerProgress();
+};
+
+// 3. OVERRIDE NAMETAG AGAR TIDAK MEMBLOKIR RAYCAST KLIK TRADE
+const _origCreateNametag = createPlayerNametagSprite;
+createPlayerNametagSprite = function(nameText, isSelf = false) {
+  const sprite = _origCreateNametag(nameText, isSelf);
+  // Matikan raycast pada sprite nametag agar klik mouse langsung tembus ke badan karakter!
+  sprite.raycast = function() {};
+  return sprite;
+};
+
+// 4. SINKRONISASI PLAZA REALTIME (POSISI LANGSUNG UPDATE & SMOOTH LERP)
+startPlazaMultiplayerSync = function() {
+  if (unsubPlazaPlayers) {
+    unsubPlazaPlayers();
+    unsubPlazaPlayers = null;
+  }
+  updateMyPlazaNametag();
+
+  unsubPlazaPlayers = db.collection("plaza_online").onSnapshot(snap => {
+    const activeIds = new Set();
+
+    snap.forEach(docSnap => {
+      const p = docSnap.data();
+      if (!p.username || p.username === playerData.username) return;
+
+      activeIds.add(p.username);
+      const shownName = p.displayName || p.username;
+      let otherGroup = otherPlayersMeshes[p.username];
+
+      // Buat model karakter jika belum ada atau skin berubah
+      if (!otherGroup || otherGroup.userData.appliedSkin !== (p.skin || 'cyan')) {
+        if (otherGroup) scene.remove(otherGroup);
+        otherGroup = buildHumanoidLowPolyMesh(p.skin || 'cyan');
+
+        const otherBike = buildLowPolyHoverbikeMount();
+        otherBike.position.set(0, -0.75, 0);
+        otherBike.name = 'other-mount';
+        otherGroup.add(otherBike);
+
+        otherGroup.userData.appliedSkin = p.skin || 'cyan';
+        otherGroup.position.set(p.x || 0, p.mounted ? 1.4 : 0.95, p.z || 0);
+        scene.add(otherGroup);
+        otherPlayersMeshes[p.username] = otherGroup;
+      }
+
+      // Update Nametag di atas kepala (non-raycast)
+      if (otherGroup.userData.appliedName !== shownName) {
+        const oldTag = otherGroup.getObjectByName('player-nametag');
+        if (oldTag) otherGroup.remove(oldTag);
+        const tag = createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false);
+        otherGroup.add(tag);
+        otherGroup.userData.appliedName = shownName;
+      }
+
+      // Simpan target posisi & rotasi terbaru
+      otherGroup.userData.targetPos = new THREE.Vector3(
+        Number(p.x) || 0,
+        p.mounted ? 1.4 : 0.95,
+        Number(p.z) || 0
+      );
+      otherGroup.userData.targetRotY = Number(p.rotY) || 0;
+
+      const bikeObj = otherGroup.getObjectByName('other-mount');
+      if (bikeObj) bikeObj.visible = !!p.mounted;
+
+      otherGroup.userData.plazaPlayer = {
+        ...p,
+        username: shownName,
+        rawUsername: p.username
+      };
+
+      // Sinkronisasi 3 Bots yang dipakai player lain
+      const botIds = p.equippedBots || [];
+      const sig = botIds.join(',');
+      if (!otherPlayerCompanions[p.username] || otherPlayerCompanions[p.username].sig !== sig) {
+        if (otherPlayerCompanions[p.username]) {
+          otherPlayerCompanions[p.username].meshes.forEach(m => scene.remove(m));
+        }
+        const meshes = botIds.map(bId => {
+          const cat = BOT_CATALOG.find(c => c.id === bId) || BOT_CATALOG[0];
+          const m = buildCustomBot3DModel(cat);
+          m.position.copy(otherGroup.position);
+          scene.add(m);
+          return m;
+        });
+        otherPlayerCompanions[p.username] = { sig, meshes };
+      }
+    });
+
+    // Hapus player yang keluar dari Plaza
+    Object.keys(otherPlayersMeshes).forEach(u => {
+      if (!activeIds.has(u)) {
+        scene.remove(otherPlayersMeshes[u]);
+        delete otherPlayersMeshes[u];
+        if (otherPlayerCompanions[u]) {
+          otherPlayerCompanions[u].meshes.forEach(m => scene.remove(m));
+          delete otherPlayerCompanions[u];
+        }
+      }
+    });
+  });
+};
+
+// 5. UPDATE GERAKAN PLAYER LAIN TIAP FRAME & KIRIM POSISI KITA TIAP 120ms
+let lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
+
+setInterval(() => {
+  if (!scene || !playerMesh || playerData.zone !== 'plaza') return;
+
+  // Gerakkan karakter player lain menuju posisi terbarunya
+  Object.keys(otherPlayersMeshes).forEach(u => {
+    const grp = otherPlayersMeshes[u];
+    if (grp.userData.targetPos) {
+      grp.position.lerp(grp.userData.targetPos, 0.45);
+      grp.rotation.y = grp.userData.targetRotY || 0;
+    }
+    const compList = otherPlayerCompanions[u]?.meshes || [];
+    compList.forEach((bm, idx) => {
+      const angle = (grp.rotation.y || 0) + Math.PI + (idx - 1) * 0.85;
+      bm.position.lerp(new THREE.Vector3(
+        grp.position.x + Math.sin(angle) * 2.5,
+        1.5,
+        grp.position.z + Math.cos(angle) * 2.5
+      ), 0.35);
+      bm.rotation.y += 0.08;
+    });
+  });
+
+  // Kirim koordinat kita ke Firestore hanya saat bergerak/berubah (hemat kuota & cepat!)
+  if (db && playerData.username) {
+    const curX = Math.round(playerMesh.position.x * 100) / 100;
+    const curZ = Math.round(playerMesh.position.z * 100) / 100;
+    const curRot = Math.round(playerMesh.rotation.y * 100) / 100;
+    const curName = playerData.displayName || playerData.username;
+
+    if (
+      curX !== lastPosSent.x ||
+      curZ !== lastPosSent.z ||
+      curRot !== lastPosSent.rotY ||
+      isMounted !== lastPosSent.mounted ||
+      playerData.skin !== lastPosSent.skin ||
+      curName !== lastPosSent.name
+    ) {
+      lastPosSent = { x: curX, z: curZ, rotY: curRot, mounted: isMounted, skin: playerData.skin, name: curName };
+      const eqIds = playerData.inventory.filter(b => b.equipped).map(b => b.id);
+      db.collection("plaza_online").doc(playerData.username.toLowerCase()).set({
+        username: playerData.username,
+        displayName: curName,
+        skin: playerData.skin || 'cyan',
+        mounted: isMounted,
+        equippedBots: eqIds,
+        level: Math.max(1, Math.floor(getTotalPlayerPower() / 50) + (playerData.storyStep * 5)),
+        power: getTotalPlayerPower(),
+        x: curX,
+        z: curZ,
+        rotY: curRot,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+  }
+}, 120);
+
+window.addEventListener('beforeunload', () => {
+  if (playerData && playerData.zone === 'plaza') removeSelfFromPlaza();
+});
+
+// Aktifkan ulang sinkronisasi jika sudah di dalam Plaza
+if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
+  startPlazaMultiplayerSync();
+}
