@@ -1937,3 +1937,111 @@ mountSkillVfxList.splice(i, 1);
 updatePlazaPlayers();
 renderer.render(scene, camera);
 }
+
+// =====================================================================
+// REALTIME DATABASE: posisi pemain di Space Plaza
+// (login, data akun, dan trade tetap di Firestore)
+// =====================================================================
+
+// Samakan dengan URL di Firebase Console > Realtime Database > tab Data
+const RTDB_URL = "https://seasons-11979-default-rtdb.asia-southeast1.firebasedatabase.app";
+const RT_SEND_MS = 100; // jeda kirim posisi saat bergerak
+
+let rtdb = null;
+let rtSession = 0;
+let rtConnected = false;
+let rtLastSig = '';
+let rtLastAt = 0;
+
+// matikan pengirim posisi Firestore yang lama
+lastSentAt = Number.MAX_SAFE_INTEGER;
+
+// nama akun yang mengandung . # $ [ ] / tidak boleh jadi key
+function rtMyRef() {
+  const key = playerData.username.toLowerCase().replace(/[.#$\[\]\/]/g, '_');
+  return rtdb.ref('plaza_online/' + key);
+}
+
+// tunggu Firebase siap, lalu muat SDK Realtime Database
+const rtReady = (async () => {
+  while (!(window.firebase && firebase.apps.length)) await new Promise(r => setTimeout(r, 100));
+  await loadScript('https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js');
+  rtdb = firebase.app().database(RTDB_URL);
+})();
+rtReady.catch(err => showNetError('Realtime Database gagal dimuat', err));
+
+startPlazaMultiplayerSync = async function() {
+  if (unsubPlazaPlayers) { unsubPlazaPlayers(); unsubPlazaPlayers = null; }
+  const session = ++rtSession;
+  updateMyPlazaNametag();
+
+  try { await rtReady; } catch (e) { return; }
+  // batal kalau sudah pindah world selagi menunggu
+  if (session !== rtSession || playerData.zone !== 'plaza') return;
+
+  const listRef = rtdb.ref('plaza_online');
+  const connRef = rtdb.ref('.info/connected');
+
+  const onConnection = async snap => {
+    rtConnected = false;
+    if (snap.val() !== true) return;
+    try {
+      // server otomatis menghapus kita kalau tab ditutup / internet putus
+      await rtMyRef().onDisconnect().remove();
+      if (session !== rtSession) return;
+      rtLastSig = '';
+      rtConnected = true;
+    } catch (err) { showNetError('Koneksi plaza gagal', err); }
+  };
+
+  const onPlayers = snap => {
+    const activeIds = new Set();
+    Object.values(snap.val() || {}).forEach(p => {
+      if (!p.username || p.username === playerData.username) return;
+      activeIds.add(p.username);
+      try { applyPlazaPlayer(p); } catch (err) { showNetError('Data pemain rusak', err); }
+    });
+    Object.keys(otherPlayersMeshes).forEach(u => { if (!activeIds.has(u)) removePlazaPlayer(u); });
+  };
+
+  connRef.on('value', onConnection);
+  listRef.on('value', onPlayers, err => showNetError('Sinkron plaza ditolak', err));
+  unsubPlazaPlayers = () => {
+    connRef.off('value', onConnection);
+    listRef.off('value', onPlayers);
+    rtConnected = false;
+  };
+};
+
+function rtSendMyState() {
+  if (!rtConnected || !playerMesh || playerData.zone !== 'plaza') return;
+
+  const state = {
+    username: playerData.username,
+    displayName: playerData.displayName || playerData.username,
+    skin: playerData.skin || 'cyan',
+    mounted: isMounted,
+    equippedBots: playerData.inventory.filter(b => b.equipped).map(b => b.id),
+    level: getPlayerLevel(),
+    power: getTotalPlayerPower(),
+    x: Math.round(playerMesh.position.x * 100) / 100,
+    z: Math.round(playerMesh.position.z * 100) / 100,
+    rotY: Math.round(playerMesh.rotation.y * 100) / 100
+  };
+  const sig = JSON.stringify(state);
+  const now = Date.now();
+  if (now - rtLastAt < (sig === rtLastSig ? PLAZA_HEARTBEAT_MS : RT_SEND_MS)) return;
+  rtLastSig = sig;
+  rtLastAt = now;
+
+  rtMyRef().set({ ...state, updatedAt: firebase.database.ServerValue.TIMESTAMP })
+    .catch(err => { rtLastSig = ''; showNetError('Kirim posisi ditolak', err); });
+}
+setInterval(rtSendMyState, 50);
+
+removeSelfFromPlaza = function() {
+  rtSession++;
+  rtConnected = false;
+  if (!rtdb || !playerData.username) return;
+  rtMyRef().remove().catch(() => {});
+};
