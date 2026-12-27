@@ -1916,64 +1916,175 @@ if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
 }
 
 // =========================================================================
-// AUTO-DESPAWN KARAKTER SAAT KELUAR PLAZA, GANTI WORLD, ATAU TUTUP TAB
-// (TEMPEL DI BARIS PALING BAWAH game.js)
+// CLEAN FIX: PLAZA REALTIME MOVEMENT, NAMETAG, & INSTANT WORLD TRAVEL
+// (HAPUS BLOK AUTO-DESPAWN LAMA DI BAWAH, LALU TEMPEL INI)
 // =========================================================================
 
-// 1. Hapus data player dari Firestore plaza_online secara instan
-async function removeSelfFromPlaza() {
+// 1. HAPUS DATA PLAZA DI BACKGROUND (NON-BLOCKING AGAR TRAVEL WORLD TIDAK MACET)
+function removeSelfFromPlaza() {
   if (!db || !playerData || !playerData.username) return;
-  try {
-    await db.collection("plaza_online").doc(playerData.username.toLowerCase()).delete();
-  } catch (e) {}
+  db.collection("plaza_online").doc(playerData.username.toLowerCase()).delete().catch(() => {});
 }
 
-// 2. Hook fungsi travelTo agar begitu pindah dari Plaza ke World lain, karakter langsung hilang
-const _origTravelTo = window.travelTo;
-window.travelTo = async function(zoneId) {
-  const wasInPlaza = playerData.zone === 'plaza';
-  if (wasInPlaza && zoneId !== 'plaza') {
-    await removeSelfFromPlaza();
+// 2. OVERRIDE TRAVELTO AGAR LANGSUNG PINDAH WORLD TANPA DELAY
+window.travelTo = function(zoneId) {
+  if (zoneId === 'world2' && !playerData.unlockedZones.includes('world2')) {
+    if (playerData.coins < 500) return alert("Butuh 500 Coins!");
+    playerData.coins -= 500;
+    playerData.unlockedZones.push('world2');
   }
-  _origTravelTo(zoneId);
-};
+  if (zoneId === 'world3' && !playerData.unlockedZones.includes('world3')) {
+    if (playerData.coins < 2500) return alert("Butuh 2.500 Coins!");
+    playerData.coins -= 2500;
+    playerData.unlockedZones.push('world3');
+  }
 
-// 3. Hapus karakter dari Plaza jika player menutup tab / refresh / keluar halaman
-window.addEventListener('beforeunload', () => {
-  if (playerData && playerData.zone === 'plaza') {
+  // Jika keluar dari Plaza ke World lain, hapus dokumen dari plaza_online secara instan
+  if (playerData.zone === 'plaza' && zoneId !== 'plaza') {
     removeSelfFromPlaza();
   }
-});
 
-// 4. Filter otomatis player AFK / nyangkut (> 8 detik tidak kirim posisi) di Plaza
-setInterval(() => {
-  if (!db || playerData.zone !== 'plaza') return;
-  const nowMs = Date.now();
-  Object.keys(otherPlayersMeshes).forEach(uname => {
-    const mesh = otherPlayersMeshes[uname];
-    const lastSeen = mesh?.userData?.lastClientPing || 0;
-    if (lastSeen > 0 && nowMs - lastSeen > 8000) {
-      scene.remove(mesh);
-      delete otherPlayersMeshes[uname];
-      if (otherPlayerCompanions[uname]) {
-        otherPlayerCompanions[uname].meshes.forEach(m => scene.remove(m));
-        delete otherPlayerCompanions[uname];
-      }
-    }
-  });
-}, 3000);
+  playerData.zone = zoneId;
+  loadZoneEnvironment(zoneId);
+  closeModals();
+  updateHUD();
+  savePlayerProgress();
+};
 
-// Catat waktu ping lokal tiap kali ada update posisi dari Firestore
-const _origStartSyncWithPing = startPlazaMultiplayerSync;
+// 3. SINKRONISASI PLAZA TUNGGAL YANG RINGAN (GERAKAN, NAMETAG, SKIN, MOUNT & 3 BOTS)
 startPlazaMultiplayerSync = function() {
-  _origStartSyncWithPing();
-  db.collection("plaza_online").onSnapshot(snap => {
+  if (unsubPlazaPlayers) {
+    unsubPlazaPlayers();
+    unsubPlazaPlayers = null;
+  }
+  updateMyPlazaNametag();
+
+  unsubPlazaPlayers = db.collection("plaza_online").onSnapshot(snap => {
+    const activeIds = new Set();
+
     snap.forEach(docSnap => {
       const p = docSnap.data();
-      if (p.username && otherPlayersMeshes[p.username]) {
-        otherPlayersMeshes[p.username].userData.lastClientPing = Date.now();
+      if (!p.username || p.username === playerData.username) return;
+
+      // Abaikan data lama yang sudah tidak aktif > 10 detik
+      if (p.clientTime && Date.now() - p.clientTime > 10000) return;
+
+      activeIds.add(p.username);
+      const shownName = p.displayName || p.username;
+      let otherGroup = otherPlayersMeshes[p.username];
+
+      // Buat model karakter jika belum ada atau ganti skin
+      if (!otherGroup || otherGroup.userData.appliedSkin !== (p.skin || 'cyan')) {
+        if (otherGroup) scene.remove(otherGroup);
+        otherGroup = buildHumanoidLowPolyMesh(p.skin || 'cyan');
+
+        const otherBike = buildLowPolyHoverbikeMount();
+        otherBike.position.set(0, -0.75, 0);
+        otherBike.name = 'other-mount';
+        otherGroup.add(otherBike);
+
+        otherGroup.userData.appliedSkin = p.skin || 'cyan';
+        scene.add(otherGroup);
+        otherPlayersMeshes[p.username] = otherGroup;
+      }
+
+      // Update Nametag di atas kepala
+      if (otherGroup.userData.appliedName !== shownName) {
+        const oldTag = otherGroup.getObjectByName('player-nametag');
+        if (oldTag) otherGroup.remove(oldTag);
+        const tag = createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false);
+        otherGroup.add(tag);
+        otherGroup.userData.appliedName = shownName;
+      }
+
+      // Simpan target posisi terbaru agar pergerakannya mulus (smooth lerp)
+      otherGroup.userData.targetPos = new THREE.Vector3(p.x || 0, p.mounted ? 1.4 : 0.95, p.z || 0);
+      otherGroup.userData.targetRotY = p.rotY || 0;
+
+      const bikeObj = otherGroup.getObjectByName('other-mount');
+      if (bikeObj) bikeObj.visible = !!p.mounted;
+
+      otherGroup.userData.plazaPlayer = {
+        ...p,
+        username: shownName,
+        rawUsername: p.username
+      };
+
+      // Sinkronisasi 3 Bots yang dipakai player lain
+      const botIds = p.equippedBots || [];
+      const sig = botIds.join(',');
+      if (!otherPlayerCompanions[p.username] || otherPlayerCompanions[p.username].sig !== sig) {
+        if (otherPlayerCompanions[p.username]) {
+          otherPlayerCompanions[p.username].meshes.forEach(m => scene.remove(m));
+        }
+        const meshes = botIds.map(bId => {
+          const cat = BOT_CATALOG.find(c => c.id === bId) || BOT_CATALOG[0];
+          const m = buildCustomBot3DModel(cat);
+          scene.add(m);
+          return m;
+        });
+        otherPlayerCompanions[p.username] = { sig, meshes };
+      }
+    });
+
+    // Hapus player yang keluar dari Plaza atau pindah World
+    Object.keys(otherPlayersMeshes).forEach(u => {
+      if (!activeIds.has(u)) {
+        scene.remove(otherPlayersMeshes[u]);
+        delete otherPlayersMeshes[u];
+        if (otherPlayerCompanions[u]) {
+          otherPlayerCompanions[u].meshes.forEach(m => scene.remove(m));
+          delete otherPlayerCompanions[u];
+        }
       }
     });
   });
 };
 
+// 4. INTERPOLASI GERAKAN PLAYER LAIN & KIRIM POSISI REALTIME (SETIAP 120ms)
+let plazaEmitTick = 0;
+setInterval(() => {
+  if (!scene || !playerMesh || playerData.zone !== 'plaza') return;
+
+  // Gerakkan karakter player lain dengan mulus menuju koordinat terbarunya
+  Object.keys(otherPlayersMeshes).forEach(u => {
+    const grp = otherPlayersMeshes[u];
+    if (grp.userData.targetPos) {
+      grp.position.lerp(grp.userData.targetPos, 0.35);
+      grp.rotation.y = grp.userData.targetRotY || 0;
+    }
+    const compList = otherPlayerCompanions[u]?.meshes || [];
+    compList.forEach((bm, idx) => {
+      const angle = (grp.rotation.y || 0) + Math.PI + (idx - 1) * 0.85;
+      bm.position.lerp(new THREE.Vector3(
+        grp.position.x + Math.sin(angle) * 2.5,
+        1.5,
+        grp.position.z + Math.cos(angle) * 2.5
+      ), 0.3);
+      bm.rotation.y += 0.08;
+    });
+  });
+
+  // Kirim koordinat kita sendiri ke Firestore setiap ~150ms
+  plazaEmitTick++;
+  if (plazaEmitTick % 3 === 0 && db && playerData.username) {
+    const eqIds = playerData.inventory.filter(b => b.equipped).map(b => b.id);
+    db.collection("plaza_online").doc(playerData.username.toLowerCase()).set({
+      username: playerData.username,
+      displayName: playerData.displayName || playerData.username,
+      skin: playerData.skin || 'cyan',
+      mounted: isMounted,
+      equippedBots: eqIds,
+      level: Math.max(1, Math.floor(getTotalPlayerPower() / 50) + (playerData.storyStep * 5)),
+      power: getTotalPlayerPower(),
+      x: playerMesh.position.x,
+      z: playerMesh.position.z,
+      rotY: playerMesh.rotation.y,
+      clientTime: Date.now()
+    });
+  }
+}, 50);
+
+window.addEventListener('beforeunload', () => {
+  if (playerData && playerData.zone === 'plaza') removeSelfFromPlaza();
+});
