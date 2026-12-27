@@ -1754,3 +1754,163 @@ updatedAt: firebase.firestore.FieldValue.serverTimestamp()
 }
 renderer.render(scene, camera);
 }
+
+// =========================================================================
+// NAMETAG 3D MELAYANG DI ATAS KEPALA PLAYER DI SPACE PLAZA
+// (TEMPEL DI BARIS PALING BAWAH game.js)
+// =========================================================================
+
+// 1. PEMBUAT SPRITE TEKS NAMA 3D (CLEAN & SELALU MENGHADAP KAMERA)
+function createPlayerNametagSprite(nameText, isSelf = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+
+  // Kotak latar belakang transparan membulat
+  ctx.fillStyle = isSelf ? 'rgba(0, 240, 255, 0.25)' : 'rgba(15, 23, 42, 0.78)';
+  ctx.strokeStyle = isSelf ? '#00f0ff' : '#a855f7';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(40, 24, 432, 80, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  // Teks Nama Player
+  ctx.font = 'bold 42px "Segoe UI", sans-serif';
+  ctx.fillStyle = isSelf ? '#00f0ff' : '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(nameText, 256, 66);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(4.2, 1.05, 1);
+  sprite.position.set(0, 2.35, 0);
+  sprite.name = 'player-nametag';
+  return sprite;
+}
+
+// 2. PASANG NAMETAG KE KARAKTER KAMU SAAT DI SPACE PLAZA
+function updateMyPlazaNametag() {
+  if (!playerMesh) return;
+  const oldTag = playerMesh.getObjectByName('player-nametag');
+  if (oldTag) playerMesh.remove(oldTag);
+
+  if (playerData.zone === 'plaza') {
+    const label = playerData.displayName || playerData.username || 'Player';
+    const tag = createPlayerNametagSprite(label, true);
+    playerMesh.add(tag);
+  }
+}
+
+// Perbarui nametag saat ganti nama di profil
+const _prevSaveName = window.saveNewDisplayName;
+window.saveNewDisplayName = async function() {
+  if (typeof _prevSaveName === 'function') await _prevSaveName();
+  updateMyPlazaNametag();
+};
+
+// 3. OVERRIDE SINKRONISASI PLAZA AGAR NAMETAG PLAYER LAIN SELALU MUNCUL
+startPlazaMultiplayerSync = function() {
+  updateMyPlazaNametag();
+  unsubPlazaPlayers = db.collection("plaza_online").onSnapshot(snap => {
+    const activeIds = new Set();
+
+    snap.forEach(docSnap => {
+      const p = docSnap.data();
+      if (!p.username || p.username === playerData.username) return;
+      activeIds.add(p.username);
+
+      const shownName = p.displayName || p.username;
+      let otherGroup = otherPlayersMeshes[p.username];
+
+      // Buat karakter player lain jika belum ada atau skin berubah
+      if (!otherGroup || otherGroup.userData.appliedSkin !== (p.skin || 'cyan')) {
+        if (otherGroup) scene.remove(otherGroup);
+        otherGroup = buildHumanoidLowPolyMesh(p.skin || 'cyan');
+
+        const otherBike = buildLowPolyHoverbikeMount();
+        otherBike.position.set(0, -0.75, 0);
+        otherBike.name = 'other-mount';
+        otherGroup.add(otherBike);
+
+        otherGroup.userData.appliedSkin = p.skin || 'cyan';
+        scene.add(otherGroup);
+        otherPlayersMeshes[p.username] = otherGroup;
+      }
+
+      // Pasang atau perbarui Nametag di atas kepala player lain
+      if (otherGroup.userData.appliedName !== shownName) {
+        const oldTag = otherGroup.getObjectByName('player-nametag');
+        if (oldTag) otherGroup.remove(oldTag);
+        const tag = createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false);
+        otherGroup.add(tag);
+        otherGroup.userData.appliedName = shownName;
+      }
+
+      otherGroup.position.set(p.x || 0, p.mounted ? 1.4 : 0.95, p.z || 0);
+      otherGroup.rotation.y = p.rotY || 0;
+      const bikeObj = otherGroup.getObjectByName('other-mount');
+      if (bikeObj) bikeObj.visible = !!p.mounted;
+
+      otherGroup.userData.plazaPlayer = {
+        ...p,
+        username: shownName,
+        rawUsername: p.username
+      };
+
+      // Sinkronisasi 3 Bots yang dipakai player lain
+      const botIds = p.equippedBots || [];
+      const sig = botIds.join(',');
+      if (!otherPlayerCompanions[p.username] || otherPlayerCompanions[p.username].sig !== sig) {
+        if (otherPlayerCompanions[p.username]) {
+          otherPlayerCompanions[p.username].meshes.forEach(m => scene.remove(m));
+        }
+        const meshes = botIds.map(bId => {
+          const cat = BOT_CATALOG.find(c => c.id === bId) || BOT_CATALOG[0];
+          const m = buildCustomBot3DModel(cat);
+          scene.add(m);
+          return m;
+        });
+        otherPlayerCompanions[p.username] = { sig, meshes };
+      }
+
+      const compList = otherPlayerCompanions[p.username]?.meshes || [];
+      compList.forEach((bm, idx) => {
+        const angle = (p.rotY || 0) + Math.PI + (idx - 1) * 0.85;
+        bm.position.set(
+          (p.x || 0) + Math.sin(angle) * 2.5,
+          1.5,
+          (p.z || 0) + Math.cos(angle) * 2.5
+        );
+        bm.rotation.y += 0.05;
+      });
+    });
+
+    Object.keys(otherPlayersMeshes).forEach(u => {
+      if (!activeIds.has(u)) {
+        scene.remove(otherPlayersMeshes[u]);
+        delete otherPlayersMeshes[u];
+        if (otherPlayerCompanions[u]) {
+          otherPlayerCompanions[u].meshes.forEach(m => scene.remove(m));
+          delete otherPlayerCompanions[u];
+        }
+      }
+    });
+  });
+};
+
+// Hapus nametag saat keluar dari Plaza menuju World pertarungan
+const _prevStopPlazaSync = stopPlazaMultiplayerSync;
+stopPlazaMultiplayerSync = function() {
+  _prevStopPlazaSync();
+  updateMyPlazaNametag();
+};
+
+// Jalankan langsung jika player sudah berada di Plaza
+if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
+  if (unsubPlazaPlayers) { unsubPlazaPlayers(); unsubPlazaPlayers = null; }
+  startPlazaMultiplayerSync();
+}
