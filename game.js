@@ -1756,19 +1756,18 @@ renderer.render(scene, camera);
 }
 
 // =========================================================================
-// NAMETAG 3D MELAYANG DI ATAS KEPALA PLAYER DI SPACE PLAZA
-// (TEMPEL DI BARIS PALING BAWAH game.js)
+// UNIFIED PLAZA SYSTEM: 3D NAMETAG, REALTIME MOVEMENT, ANTI-BLOCK CLICK
+// TRADE, & INSTANT DESPAWN ON WORLD TRAVEL
 // =========================================================================
 
-// 1. PEMBUAT SPRITE TEKS NAMA 3D (CLEAN & SELALU MENGHADAP KAMERA)
+// 1. PEMBUAT SPRITE NAMA 3D (ANTI-BLOKIR RAYCAST KLIK)
 function createPlayerNametagSprite(nameText, isSelf = false) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
 
-  // Kotak latar belakang transparan membulat
-  ctx.fillStyle = isSelf ? 'rgba(0, 240, 255, 0.25)' : 'rgba(15, 23, 42, 0.78)';
+  ctx.fillStyle = isSelf ? 'rgba(0, 240, 255, 0.25)' : 'rgba(15, 23, 42, 0.82)';
   ctx.strokeStyle = isSelf ? '#00f0ff' : '#a855f7';
   ctx.lineWidth = 6;
   ctx.beginPath();
@@ -1776,7 +1775,6 @@ function createPlayerNametagSprite(nameText, isSelf = false) {
   ctx.fill();
   ctx.stroke();
 
-  // Teks Nama Player
   ctx.font = 'bold 42px "Segoe UI", sans-serif';
   ctx.fillStyle = isSelf ? '#00f0ff' : '#ffffff';
   ctx.textAlign = 'center';
@@ -1789,10 +1787,11 @@ function createPlayerNametagSprite(nameText, isSelf = false) {
   sprite.scale.set(4.2, 1.05, 1);
   sprite.position.set(0, 2.35, 0);
   sprite.name = 'player-nametag';
+  sprite.raycast = function() {}; // Klik mouse langsung tembus ke karakter
   return sprite;
 }
 
-// 2. PASANG NAMETAG KE KARAKTER KAMU SAAT DI SPACE PLAZA
+// 2. PASANG / HAPUS NAMETAG KARAKTER SENDIRI
 function updateMyPlazaNametag() {
   if (!playerMesh) return;
   const oldTag = playerMesh.getObjectByName('player-nametag');
@@ -1800,134 +1799,22 @@ function updateMyPlazaNametag() {
 
   if (playerData.zone === 'plaza') {
     const label = playerData.displayName || playerData.username || 'Player';
-    const tag = createPlayerNametagSprite(label, true);
-    playerMesh.add(tag);
+    playerMesh.add(createPlayerNametagSprite(label, true));
   }
 }
 
-// Perbarui nametag saat ganti nama di profil
 const _prevSaveName = window.saveNewDisplayName;
 window.saveNewDisplayName = async function() {
   if (typeof _prevSaveName === 'function') await _prevSaveName();
   updateMyPlazaNametag();
 };
 
-// 3. OVERRIDE SINKRONISASI PLAZA AGAR NAMETAG PLAYER LAIN SELALU MUNCUL
-startPlazaMultiplayerSync = function() {
-  updateMyPlazaNametag();
-  unsubPlazaPlayers = db.collection("plaza_online").onSnapshot(snap => {
-    const activeIds = new Set();
-
-    snap.forEach(docSnap => {
-      const p = docSnap.data();
-      if (!p.username || p.username === playerData.username) return;
-      activeIds.add(p.username);
-
-      const shownName = p.displayName || p.username;
-      let otherGroup = otherPlayersMeshes[p.username];
-
-      // Buat karakter player lain jika belum ada atau skin berubah
-      if (!otherGroup || otherGroup.userData.appliedSkin !== (p.skin || 'cyan')) {
-        if (otherGroup) scene.remove(otherGroup);
-        otherGroup = buildHumanoidLowPolyMesh(p.skin || 'cyan');
-
-        const otherBike = buildLowPolyHoverbikeMount();
-        otherBike.position.set(0, -0.75, 0);
-        otherBike.name = 'other-mount';
-        otherGroup.add(otherBike);
-
-        otherGroup.userData.appliedSkin = p.skin || 'cyan';
-        scene.add(otherGroup);
-        otherPlayersMeshes[p.username] = otherGroup;
-      }
-
-      // Pasang atau perbarui Nametag di atas kepala player lain
-      if (otherGroup.userData.appliedName !== shownName) {
-        const oldTag = otherGroup.getObjectByName('player-nametag');
-        if (oldTag) otherGroup.remove(oldTag);
-        const tag = createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false);
-        otherGroup.add(tag);
-        otherGroup.userData.appliedName = shownName;
-      }
-
-      otherGroup.position.set(p.x || 0, p.mounted ? 1.4 : 0.95, p.z || 0);
-      otherGroup.rotation.y = p.rotY || 0;
-      const bikeObj = otherGroup.getObjectByName('other-mount');
-      if (bikeObj) bikeObj.visible = !!p.mounted;
-
-      otherGroup.userData.plazaPlayer = {
-        ...p,
-        username: shownName,
-        rawUsername: p.username
-      };
-
-      // Sinkronisasi 3 Bots yang dipakai player lain
-      const botIds = p.equippedBots || [];
-      const sig = botIds.join(',');
-      if (!otherPlayerCompanions[p.username] || otherPlayerCompanions[p.username].sig !== sig) {
-        if (otherPlayerCompanions[p.username]) {
-          otherPlayerCompanions[p.username].meshes.forEach(m => scene.remove(m));
-        }
-        const meshes = botIds.map(bId => {
-          const cat = BOT_CATALOG.find(c => c.id === bId) || BOT_CATALOG[0];
-          const m = buildCustomBot3DModel(cat);
-          scene.add(m);
-          return m;
-        });
-        otherPlayerCompanions[p.username] = { sig, meshes };
-      }
-
-      const compList = otherPlayerCompanions[p.username]?.meshes || [];
-      compList.forEach((bm, idx) => {
-        const angle = (p.rotY || 0) + Math.PI + (idx - 1) * 0.85;
-        bm.position.set(
-          (p.x || 0) + Math.sin(angle) * 2.5,
-          1.5,
-          (p.z || 0) + Math.cos(angle) * 2.5
-        );
-        bm.rotation.y += 0.05;
-      });
-    });
-
-    Object.keys(otherPlayersMeshes).forEach(u => {
-      if (!activeIds.has(u)) {
-        scene.remove(otherPlayersMeshes[u]);
-        delete otherPlayersMeshes[u];
-        if (otherPlayerCompanions[u]) {
-          otherPlayerCompanions[u].meshes.forEach(m => scene.remove(m));
-          delete otherPlayerCompanions[u];
-        }
-      }
-    });
-  });
-};
-
-// Hapus nametag saat keluar dari Plaza menuju World pertarungan
-const _prevStopPlazaSync = stopPlazaMultiplayerSync;
-stopPlazaMultiplayerSync = function() {
-  _prevStopPlazaSync();
-  updateMyPlazaNametag();
-};
-
-// Jalankan langsung jika player sudah berada di Plaza
-if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
-  if (unsubPlazaPlayers) { unsubPlazaPlayers(); unsubPlazaPlayers = null; }
-  startPlazaMultiplayerSync();
-}
-
-// =========================================================================
-// CLEAN FIX V2: REALTIME PLAZA MOVEMENT, CLICKABLE CHARACTER (ANTI-NAMETAG
-// BLOCK), & INSTANT DESPAWN ON WORLD TRAVEL
-// (GANTI BLOK CLEAN FIX SEBELUMNYA DI PALING BAWAH game.js)
-// =========================================================================
-
-// 1. HAPUS DATA PLAZA DI BACKGROUND SAAT KELUAR PLAZA
+// 3. HAPUS DATA PLAZA SAAT PINDAH WORLD ATAU TUTUP TAB
 function removeSelfFromPlaza() {
   if (!db || !playerData || !playerData.username) return;
   db.collection("plaza_online").doc(playerData.username.toLowerCase()).delete().catch(() => {});
 }
 
-// 2. TRAVEL WORLD INSTAN & BERSIHKAN KARAKTER DARI PLAZA
 window.travelTo = function(zoneId) {
   if (zoneId === 'world2' && !playerData.unlockedZones.includes('world2')) {
     if (playerData.coins < 500) return alert("Butuh 500 Coins!");
@@ -1951,16 +1838,22 @@ window.travelTo = function(zoneId) {
   savePlayerProgress();
 };
 
-// 3. OVERRIDE NAMETAG AGAR TIDAK MEMBLOKIR RAYCAST KLIK TRADE
-const _origCreateNametag = createPlayerNametagSprite;
-createPlayerNametagSprite = function(nameText, isSelf = false) {
-  const sprite = _origCreateNametag(nameText, isSelf);
-  // Matikan raycast pada sprite nametag agar klik mouse langsung tembus ke badan karakter!
-  sprite.raycast = function() {};
-  return sprite;
+window.addEventListener('beforeunload', () => {
+  if (playerData && playerData.zone === 'plaza') removeSelfFromPlaza();
+});
+
+// 4. FIX RAYCASTER.CAMERA UNTUK THREE.JS r128 AGAR KLIK TRADE 100% JALAN
+const _origHandleWorldClick = handleWorldClick;
+handleWorldClick = function(clientX, clientY, raycaster, mouseNdc) {
+  if (!scene || !camera) return;
+  raycaster.camera = camera;
+  _origHandleWorldClick(clientX, clientY, raycaster, mouseNdc);
 };
 
-// 4. SINKRONISASI PLAZA REALTIME (POSISI LANGSUNG UPDATE & SMOOTH LERP)
+// 5. HENTIKAN PENGIRIMAN GANDA DI animate() & SINKRONISASI PLAZA REALTIME
+lastSyncTime = Number.MAX_SAFE_INTEGER;
+let lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
+
 startPlazaMultiplayerSync = function() {
   if (unsubPlazaPlayers) {
     unsubPlazaPlayers();
@@ -1979,7 +1872,6 @@ startPlazaMultiplayerSync = function() {
       const shownName = p.displayName || p.username;
       let otherGroup = otherPlayersMeshes[p.username];
 
-      // Buat model karakter jika belum ada atau skin berubah
       if (!otherGroup || otherGroup.userData.appliedSkin !== (p.skin || 'cyan')) {
         if (otherGroup) scene.remove(otherGroup);
         otherGroup = buildHumanoidLowPolyMesh(p.skin || 'cyan');
@@ -1990,21 +1882,18 @@ startPlazaMultiplayerSync = function() {
         otherGroup.add(otherBike);
 
         otherGroup.userData.appliedSkin = p.skin || 'cyan';
-        otherGroup.position.set(p.x || 0, p.mounted ? 1.4 : 0.95, p.z || 0);
+        otherGroup.position.set(Number(p.x) || 0, p.mounted ? 1.4 : 0.95, Number(p.z) || 0);
         scene.add(otherGroup);
         otherPlayersMeshes[p.username] = otherGroup;
       }
 
-      // Update Nametag di atas kepala (non-raycast)
       if (otherGroup.userData.appliedName !== shownName) {
         const oldTag = otherGroup.getObjectByName('player-nametag');
         if (oldTag) otherGroup.remove(oldTag);
-        const tag = createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false);
-        otherGroup.add(tag);
+        otherGroup.add(createPlayerNametagSprite(`Lv.${p.level || 1} ${shownName}`, false));
         otherGroup.userData.appliedName = shownName;
       }
 
-      // Simpan target posisi & rotasi terbaru
       otherGroup.userData.targetPos = new THREE.Vector3(
         Number(p.x) || 0,
         p.mounted ? 1.4 : 0.95,
@@ -2039,7 +1928,6 @@ startPlazaMultiplayerSync = function() {
       }
     });
 
-    // Hapus player yang keluar dari Plaza
     Object.keys(otherPlayersMeshes).forEach(u => {
       if (!activeIds.has(u)) {
         scene.remove(otherPlayersMeshes[u]);
@@ -2053,13 +1941,25 @@ startPlazaMultiplayerSync = function() {
   });
 };
 
-// 5. UPDATE GERAKAN PLAYER LAIN TIAP FRAME & KIRIM POSISI KITA TIAP 120ms
-let lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
+const _prevStopPlazaSync = stopPlazaMultiplayerSync;
+stopPlazaMultiplayerSync = function() {
+  _prevStopPlazaSync();
+  updateMyPlazaNametag();
+};
 
+const _unifiedLoadZone = loadZoneEnvironment;
+loadZoneEnvironment = function(zone) {
+  _unifiedLoadZone(zone);
+  if (zone === 'plaza') {
+    lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
+    startPlazaMultiplayerSync();
+  }
+};
+
+// 6. LOOP INTERPOLASI GERAKAN PLAYER LAIN & PENGIRIMAN POSISI REALTIME (120ms)
 setInterval(() => {
   if (!scene || !playerMesh || playerData.zone !== 'plaza') return;
 
-  // Gerakkan karakter player lain menuju posisi terbarunya
   Object.keys(otherPlayersMeshes).forEach(u => {
     const grp = otherPlayersMeshes[u];
     if (grp.userData.targetPos) {
@@ -2078,7 +1978,6 @@ setInterval(() => {
     });
   });
 
-  // Kirim koordinat kita ke Firestore hanya saat bergerak/berubah (hemat kuota & cepat!)
   if (db && playerData.username) {
     const curX = Math.round(playerMesh.position.x * 100) / 100;
     const curZ = Math.round(playerMesh.position.z * 100) / 100;
@@ -2112,29 +2011,6 @@ setInterval(() => {
   }
 }, 120);
 
-window.addEventListener('beforeunload', () => {
-  if (playerData && playerData.zone === 'plaza') removeSelfFromPlaza();
-});
-
-// Aktifkan ulang sinkronisasi jika sudah di dalam Plaza
 if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
   startPlazaMultiplayerSync();
 }
-
-// =========================================================================
-// FINAL HOOK: SAMBUNGKAN loadZoneEnvironment('plaza') KE SYNC TERBARU
-// (TEMPEL DI BARIS PALING BAWAH game.js)
-// =========================================================================
-const _hookedLoadZone = loadZoneEnvironment;
-loadZoneEnvironment = function(zone) {
-  _hookedLoadZone(zone);
-  if (zone === 'plaza') {
-    // Pastikan listener lama dimatikan lalu jalankan listener V2 yang terbaru
-    if (unsubPlazaPlayers) {
-      unsubPlazaPlayers();
-      unsubPlazaPlayers = null;
-    }
-    lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
-    startPlazaMultiplayerSync();
-  }
-};
