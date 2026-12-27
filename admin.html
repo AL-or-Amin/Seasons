@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { background: #090d16; color: #f8fafc; min-height: 100vh; padding: 20px; }
+
+    /* PIN LOCK SCREEN */
+    #pin-screen {
+      position: fixed; inset: 0; background: radial-gradient(circle at center, #142238 0%, #050811 100%);
+      display: flex; justify-content: center; align-items: center; z-index: 999; padding: 16px;
+    }
+    .pin-card {
+      background: #0f172a; border: 2px solid #00f0ff; border-radius: 16px; padding: 28px;
+      max-width: 380px; width: 100%; text-align: center; box-shadow: 0 0 30px rgba(0, 240, 255, 0.2);
+    }
+
+    /* MAIN DASHBOARD */
+    #admin-dashboard { display: none; max-width: 1150px; margin: 0 auto; }
+    .header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      background: #0f172a; border: 2px solid #334155; padding: 16px 22px; border-radius: 14px; margin-bottom: 20px;
+    }
+    .header h1 { font-size: 20px; color: #00f0ff; }
+    .grid-tools {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; margin-bottom: 22px;
+    }
+    .card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 14px; padding: 18px;
+    }
+    .card h3 { color: #38bdf8; margin-bottom: 12px; font-size: 16px; border-bottom: 1px solid #1e293b; padding-bottom: 8px; }
+
+    label { display: block; font-size: 12px; color: #94a3b8; margin: 8px 0 4px; font-weight: bold; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569;
+      background: #1e293b; color: #fff; font-size: 14px; outline: none;
+    }
+    input:focus, select:focus { border-color: #00f0ff; }
+
+    .btn {
+      width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: 800;
+      cursor: pointer; margin-top: 12px; font-size: 14px; transition: 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-cyan { background: linear-gradient(135deg, #00f0ff, #0284c7); color: #000; }
+    .btn-gold { background: linear-gradient(135deg, #facc15, #d97706); color: #000; }
+    .btn-purple { background: linear-gradient(135deg, #c084fc, #7e22ce); color: #fff; }
+    .btn-danger { background: #ef4444; color: #fff; padding: 5px 10px; font-size: 12px; width: auto; margin: 0; }
+    .btn-select { background: #0284c7; color: #fff; padding: 5px 10px; font-size: 12px; width: auto; margin: 0; }
+
+    /* TABLE PLAYERS */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #1e293b; }
+    th { background: #1e293b; color: #38bdf8; }
+    tr:hover { background: rgba(56, 189, 248, 0.06); }
+    .pwd-badge {
+      background: #1e293b; border: 1px solid #475569; padding: 3px 8px; border-radius: 6px;
+      font-family: monospace; color: #fde047;
+    }
+    .rarity-tag { font-weight: bold; }
+    .r-Common { color: #9ca3af; }
+    .r-Rare { color: #60a5fa; }
+    .r-Epic { color: #c084fc; }
+    .r-Legendary { color: #fbbf24; }
+    .r-Mythic { color: #22d3ee; }
+
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; background: #22c55e; color: #052e16;
+      font-weight: bold; padding: 12px 20px; border-radius: 10px; display: none; z-index: 500;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LAYAR KUNCI PIN ADMIN -->
+  <div id="pin-screen">
+    <div class="pin-card">
+      <h2 style="color:#00f0ff; margin-bottom:8px;">🛡️ ADMIN CONTROL PANEL</h2>
+      <p style="font-size:13px; color:#94a3b8; margin-bottom:16px;">Masukkan PIN Admin untuk mengakses database player.</p>
+      <input type="password" id="admin-pin-input" placeholder="Masukkan PIN Admin..." />
+      <button class="btn btn-cyan" id="btn-unlock-admin">BUKA PANEL ADMIN</button>
+      <p id="pin-error" style="color:#f87171; font-size:12px; margin-top:10px;"></p>
+    </div>
+  </div>
+
+  <!-- DASHBOARD ADMIN -->
+  <div id="admin-dashboard">
+    <div class="header">
+      <div>
+        <h1>⚙️ BOT CLASH 3D — COMMANDER ADMIN PANEL</h1>
+        <p style="font-size:12px; color:#94a3b8;" id="db-status">Menghubungkan ke Firestore...</p>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <span style="font-size:13px; background:#1e293b; padding:6px 12px; border-radius:8px;">
+          Total Akun: <strong id="total-players-count" style="color:#00f0ff;">0</strong>
+        </span>
+        <button class="btn btn-danger" onclick="location.reload()">Kunci Panel</button>
+      </div>
+    </div>
+
+    <div class="grid-tools">
+      <!-- PANEL 1: GIVE COINS & DIAMONDS -->
+      <div class="card">
+        <h3>💰 Give Coins & Diamonds</h3>
+        <label>Pilih Target Player:</label>
+        <select id="target-player-currency"></select>
+
+        <label>Mode Perubahan:</label>
+        <select id="currency-mode">
+          <option value="add">Tambahkan (+)</option>
+          <option value="set">Set Jumlah Pasti (=)</option>
+        </select>
+
+        <label>Jumlah Coins (🪙):</label>
+        <input type="number" id="input-give-coins" value="0" min="0" />
+
+        <label>Jumlah Diamonds (💎):</label>
+        <input type="number" id="input-give-diamonds" value="0" min="0" />
+
+        <button class="btn btn-gold" onclick="executeGiveCurrency()">KIRIM COINS / DIAMONDS</button>
+      </div>
+
+      <!-- PANEL 2: GIVE BOTS -->
+      <div class="card">
+        <h3>🤖 Give Bots ke Inventory Player</h3>
+        <label>Pilih Target Player:</label>
+        <select id="target-player-bot"></select>
+
+        <label>Pilih Jenis Bot:</label>
+        <select id="select-give-bot"></select>
+
+        <label>Jumlah Unit Bot:</label>
+        <input type="number" id="input-bot-qty" value="1" min="1" max="20" />
+
+        <button class="btn btn-purple" onclick="executeGiveBot()">KIRIM BOT KE PLAYER</button>
+      </div>
+
+      <!-- PANEL 3: RESET PASSWORD PLAYER -->
+      <div class="card">
+        <h3>🔑 Bantuan Akun & Reset Password</h3>
+        <label>Pilih Akun Player:</label>
+        <select id="target-player-pwd"></select>
+
+        <label>Password Baru:</label>
+        <input type="text" id="input-new-password" placeholder="Ketik password baru..." />
+
+        <button class="btn btn-cyan" onclick="executeResetPassword()">UPDATE PASSWORD PLAYER</button>
+      </div>
+    </div>
+
+    <!-- TABEL SEMUA PLAYER -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+        <h3 style="border:none; margin:0; padding:0;">📋 Database Akun Player (Real-Time)</h3>
+        <input type="text" id="search-player" placeholder="🔍 Cari nama player..." style="max-width:250px;" oninput="renderPlayersTable()" />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID Akun</th>
+              <th>Display Name</th>
+              <th>Password</th>
+              <th>Coins 🪙</th>
+              <th>Diamonds 💎</th>
+              <th>Total Bots</th>
+              <th>Zone</th>
+              <th>Aksi Cepat</th>
+            </tr>
+          </thead>
+          <tbody id="players-table-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast">Berhasil!</div>
+
+  <script>
+    // GANTI PIN ADMIN DI SINI SESUAI KEINGINANMU
+    const ADMIN_PIN = "111";
+
+    // KATALOG BOTS (SAMA PERSIS DENGAN game.js)
+    const BOT_CATALOG = [
+      { id: 'b1', name: 'Scout MkI', rarity: 'Common', dmg: 15, hp: 100, color: 0x9ca3af, icon: '🤖' },
+      { id: 'b2', name: 'Plasma Squirrel', rarity: 'Rare', dmg: 45, hp: 250, color: 0x3b82f6, icon: '🦊' },
+      { id: 'b3', name: 'Warthog MkII', rarity: 'Rare', dmg: 70, hp: 320, color: 0x2563eb, icon: '🐗' },
+      { id: 'b4', name: 'Cyclone Bear', rarity: 'Epic', dmg: 180, hp: 800, color: 0xa855f7, icon: '🐻' },
+      { id: 'b5', name: 'The Annihilator', rarity: 'Epic', dmg: 260, hp: 1100, color: 0x9333ea, icon: '🦾' },
+      { id: 'b6', name: 'The Dragon', rarity: 'Legendary', dmg: 750, hp: 3500, color: 0xf59e0b, icon: '🐲' },
+      { id: 'b7', name: 'War Machine', rarity: 'Legendary', dmg: 1100, hp: 4800, color: 0xd97706, icon: '🛸' },
+      { id: 'b8', name: 'A4M1 Phoenix', rarity: 'Mythic', dmg: 3800, hp: 15000, color: 0x22d3ee, icon: '🦅' },
+      { id: 'b9', name: 'A4M2 Hera', rarity: 'Mythic', dmg: 6500, hp: 28000, color: 0x06b6d4, icon: '👑' }
+    ];
+
+    let db = null;
+    let allPlayers = [];
+
+    function loadScript(url) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = url;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error("Gagal memuat: " + url));
+        document.head.appendChild(s);
+      });
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerText = msg;
+      t.style.display = 'block';
+      clearTimeout(t.timer);
+      t.timer = setTimeout(() => { t.style.display = 'none'; }, 3500);
+    }
+
+    // UNLOCK PIN
+    document.getElementById('btn-unlock-admin').addEventListener('click', () => {
+      const val = document.getElementById('admin-pin-input').value.trim();
+      if (val !== ADMIN_PIN) {
+        document.getElementById('pin-error').innerText = "PIN Admin salah!";
+        return;
+      }
+      document.getElementById('pin-screen').style.display = 'none';
+      document.getElementById('admin-dashboard').style.display = 'block';
+      initAdminFirebase();
+    });
+
+    document.getElementById('admin-pin-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-unlock-admin').click();
+    });
+
+    async function initAdminFirebase() {
+      const statusEl = document.getElementById('db-status');
+      try {
+        const fbAppUrl = ['https://', 'www.', 'gstatic.com', '/firebasejs/10.8.0/firebase-app-compat.js'].join('');
+        const fbFsUrl  = ['https://', 'www.', 'gstatic.com', '/firebasejs/10.8.0/firebase-firestore-compat.js'].join('');
+        await loadScript(fbAppUrl);
+        await loadScript(fbFsUrl);
+
+        const firebaseConfig = {
+          apiKey: "AIzaSyB4nWTklfRsLzZd4FPS1C2Xe-v6sVYs0Eo",
+          authDomain: "firebaseapp.com",
+          projectId: "seasons-11979",
+          storageBucket: "seasons-11979.firebasestorage.app",
+          messagingSenderId: "90726719073",
+          appId: "1:90726719073:web:60391f4eb10f8608e11420",
+          measurementId: "G-L42BGZ4JE7"
+        };
+
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        db = firebase.firestore();
+        statusEl.style.color = "#4ade80";
+        statusEl.innerText = "● Terhubung ke Firestore (seasons-11979)";
+
+        populateBotDropdown();
+        listenAllPlayers();
+      } catch (err) {
+        statusEl.style.color = "#f87171";
+        statusEl.innerText = "Gagal konek Firestore: " + err.message;
+      }
+    }
+
+    function populateBotDropdown() {
+      const sel = document.getElementById('select-give-bot');
+      sel.innerHTML = BOT_CATALOG.map(b =>
+        `<option value="${b.id}">[${b.rarity}] ${b.icon} ${b.name} (DMG: ${b.dmg.toLocaleString()})</option>`
+      ).join('');
+    }
+
+    function listenAllPlayers() {
+      db.collection("players").onSnapshot(snap => {
+        allPlayers = [];
+        snap.forEach(doc => {
+          allPlayers.push({ docId: doc.id, ...doc.data() });
+        });
+        document.getElementById('total-players-count').innerText = allPlayers.length;
+        updatePlayerDropdowns();
+        renderPlayersTable();
+      }, err => {
+        alert("Error membaca data players (cek limit/rules Firestore): " + err.message);
+      });
+    }
+
+    function updatePlayerDropdowns() {
+      const ids = ['target-player-currency', 'target-player-bot', 'target-player-pwd'];
+      const optionsHtml = allPlayers.map(p =>
+        `<option value="${p.docId}">${p.username} (${p.displayName || p.username})</option>`
+      ).join('');
+
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = optionsHtml;
+        if (prev && allPlayers.some(p => p.docId === prev)) el.value = prev;
+      });
+    }
+
+    function selectPlayerFromTable(docId) {
+      document.getElementById('target-player-currency').value = docId;
+      document.getElementById('target-player-bot').value = docId;
+      document.getElementById('target-player-pwd').value = docId;
+      showToast("Target dipilih: " + docId);
+    }
+
+    function renderPlayersTable() {
+      const query = document.getElementById('search-player').value.toLowerCase();
+      const tbody = document.getElementById('players-table-body');
+      const filtered = allPlayers.filter(p =>
+        (p.username || '').toLowerCase().includes(query) ||
+        (p.displayName || '').toLowerCase().includes(query)
+      );
+
+      tbody.innerHTML = filtered.map(p => `
+        <tr>
+          <td><strong>${p.username}</strong></td>
+          <td>${p.displayName || p.username}</td>
+          <td><span class="pwd-badge">${p.password || '-'}</span></td>
+          <td style="color:#facc15; font-weight:bold;">${(p.coins || 0).toLocaleString()}</td>
+          <td style="color:#38bdf8; font-weight:bold;">${(p.diamonds || 0).toLocaleString()}</td>
+          <td>${(p.inventory || []).length} Bots</td>
+          <td>${p.zone || 'world1'}</td>
+          <td style="display:flex; gap:6px;">
+            <button class="btn btn-select" onclick="selectPlayerFromTable('${p.docId}')">Pilih</button>
+            <button class="btn btn-danger" onclick="deletePlayerAccount('${p.docId}')">Hapus</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // AKSI 1: GIVE COINS & DIAMONDS
+    async function executeGiveCurrency() {
+      const docId = document.getElementById('target-player-currency').value;
+      const mode = document.getElementById('currency-mode').value;
+      const coinsVal = parseInt(document.getElementById('input-give-coins').value) || 0;
+      const diamondsVal = parseInt(document.getElementById('input-give-diamonds').value) || 0;
+
+      if (!docId) return alert("Pilih player terlebih dahulu!");
+      const player = allPlayers.find(p => p.docId === docId);
+      if (!player) return;
+
+      const newCoins = mode === 'add' ? (player.coins || 0) + coinsVal : coinsVal;
+      const newDiamonds = mode === 'add' ? (player.diamonds || 0) + diamondsVal : diamondsVal;
+
+      await db.collection("players").doc(docId).update({
+        coins: newCoins,
+        diamonds: newDiamonds
+      });
+
+      showToast(`Sukses update Coins (${newCoins.toLocaleString()}) & Diamonds (${newDiamonds.toLocaleString()}) untuk ${player.username}!`);
+    }
+
+    // AKSI 2: GIVE BOTS
+    async function executeGiveBot() {
+      const docId = document.getElementById('target-player-bot').value;
+      const botId = document.getElementById('select-give-bot').value;
+      const qty = Math.max(1, Math.min(20, parseInt(document.getElementById('input-bot-qty').value) || 1));
+
+      if (!docId) return alert("Pilih player terlebih dahulu!");
+      const player = allPlayers.find(p => p.docId === docId);
+      const botTemplate = BOT_CATALOG.find(b => b.id === botId);
+      if (!player || !botTemplate) return;
+
+      const updatedInv = [...(player.inventory || [])];
+      for (let i = 0; i < qty; i++) {
+        updatedInv.push({
+          uid: 'adm_' + Date.now() + '_' + i + Math.random().toString(36).slice(2, 6),
+          ...botTemplate,
+          equipped: false
+        });
+      }
+
+      await db.collection("players").doc(docId).update({
+        inventory: updatedInv
+      });
+
+      showToast(`Berhasil mengirim ${qty}x ${botTemplate.name} [${botTemplate.rarity}] ke ${player.username}!`);
+    }
+
+    // AKSI 3: RESET PASSWORD
+    async function executeResetPassword() {
+      const docId = document.getElementById('target-player-pwd').value;
+      const newPwd = document.getElementById('input-new-password').value.trim();
+
+      if (!docId || !newPwd) return alert("Pilih player dan isi password baru!");
+      await db.collection("players").doc(docId).update({ password: newPwd });
+      document.getElementById('input-new-password').value = '';
+      showToast(`Password akun ${docId} berhasil diubah!`);
+    }
+
+    // AKSI 4: HAPUS AKUN
+    async function deletePlayerAccount(docId) {
+      if (!confirm(`Yakin ingin menghapus permanen akun "${docId}"?`)) return;
+      await db.collection("players").doc(docId).delete();
+      showToast(`Akun ${docId} telah dihapus.`);
+    }
+  </script>
+</body>
+</html>
