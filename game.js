@@ -1914,3 +1914,66 @@ if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
   if (unsubPlazaPlayers) { unsubPlazaPlayers(); unsubPlazaPlayers = null; }
   startPlazaMultiplayerSync();
 }
+
+// =========================================================================
+// AUTO-DESPAWN KARAKTER SAAT KELUAR PLAZA, GANTI WORLD, ATAU TUTUP TAB
+// (TEMPEL DI BARIS PALING BAWAH game.js)
+// =========================================================================
+
+// 1. Hapus data player dari Firestore plaza_online secara instan
+async function removeSelfFromPlaza() {
+  if (!db || !playerData || !playerData.username) return;
+  try {
+    await db.collection("plaza_online").doc(playerData.username.toLowerCase()).delete();
+  } catch (e) {}
+}
+
+// 2. Hook fungsi travelTo agar begitu pindah dari Plaza ke World lain, karakter langsung hilang
+const _origTravelTo = window.travelTo;
+window.travelTo = async function(zoneId) {
+  const wasInPlaza = playerData.zone === 'plaza';
+  if (wasInPlaza && zoneId !== 'plaza') {
+    await removeSelfFromPlaza();
+  }
+  _origTravelTo(zoneId);
+};
+
+// 3. Hapus karakter dari Plaza jika player menutup tab / refresh / keluar halaman
+window.addEventListener('beforeunload', () => {
+  if (playerData && playerData.zone === 'plaza') {
+    removeSelfFromPlaza();
+  }
+});
+
+// 4. Filter otomatis player AFK / nyangkut (> 8 detik tidak kirim posisi) di Plaza
+setInterval(() => {
+  if (!db || playerData.zone !== 'plaza') return;
+  const nowMs = Date.now();
+  Object.keys(otherPlayersMeshes).forEach(uname => {
+    const mesh = otherPlayersMeshes[uname];
+    const lastSeen = mesh?.userData?.lastClientPing || 0;
+    if (lastSeen > 0 && nowMs - lastSeen > 8000) {
+      scene.remove(mesh);
+      delete otherPlayersMeshes[uname];
+      if (otherPlayerCompanions[uname]) {
+        otherPlayerCompanions[uname].meshes.forEach(m => scene.remove(m));
+        delete otherPlayerCompanions[uname];
+      }
+    }
+  });
+}, 3000);
+
+// Catat waktu ping lokal tiap kali ada update posisi dari Firestore
+const _origStartSyncWithPing = startPlazaMultiplayerSync;
+startPlazaMultiplayerSync = function() {
+  _origStartSyncWithPing();
+  db.collection("plaza_online").onSnapshot(snap => {
+    snap.forEach(docSnap => {
+      const p = docSnap.data();
+      if (p.username && otherPlayersMeshes[p.username]) {
+        otherPlayersMeshes[p.username].userData.lastClientPing = Date.now();
+      }
+    });
+  });
+};
+
