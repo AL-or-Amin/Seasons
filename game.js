@@ -2120,3 +2120,21 @@ window.addEventListener('beforeunload', () => {
 if (typeof playerData !== 'undefined' && playerData.zone === 'plaza' && scene) {
   startPlazaMultiplayerSync();
 }
+
+// =========================================================================
+// FINAL HOOK: SAMBUNGKAN loadZoneEnvironment('plaza') KE SYNC TERBARU
+// (TEMPEL DI BARIS PALING BAWAH game.js)
+// =========================================================================
+const _hookedLoadZone = loadZoneEnvironment;
+loadZoneEnvironment = function(zone) {
+  _hookedLoadZone(zone);
+  if (zone === 'plaza') {
+    // Pastikan listener lama dimatikan lalu jalankan listener V2 yang terbaru
+    if (unsubPlazaPlayers) {
+      unsubPlazaPlayers();
+      unsubPlazaPlayers = null;
+    }
+    lastPosSent = { x: null, z: null, rotY: null, mounted: null, skin: null, name: null };
+    startPlazaMultiplayerSync();
+  }
+};
