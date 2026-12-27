@@ -2045,3 +2045,55 @@ removeSelfFromPlaza = function() {
   if (!rtdb || !playerData.username) return;
   rtMyRef().remove().catch(() => {});
 };
+
+// =========================================================================
+// REALTIME SYNC AKUN PLAYER (AUTO-UPDATE COINS, DIAMONDS & BOTS DARI ADMIN)
+// (TEMPEL DI BARIS PALING BAWAH game.js)
+// =========================================================================
+let playerAccountListenerStarted = false;
+
+function startRealtimeAccountSync() {
+  if (playerAccountListenerStarted || !db || !playerData || !playerData.username) return;
+  playerAccountListenerStarted = true;
+
+  const myDocId = playerData.username.toLowerCase();
+  db.collection("players").doc(myDocId).onSnapshot((docSnap) => {
+    if (!docSnap.exists) return;
+    const remote = docSnap.data();
+
+    // Cek apakah ada tambahan Coins, Diamonds, atau Bots baru dari Admin
+    const prevCoins = playerData.coins;
+    const prevDiamonds = playerData.diamonds;
+    const prevInvLen = (playerData.inventory || []).length;
+
+    playerData.coins = remote.coins ?? playerData.coins;
+    playerData.diamonds = remote.diamonds ?? playerData.diamonds;
+    if (Array.isArray(remote.inventory)) {
+      playerData.inventory = remote.inventory;
+    }
+    if (remote.displayName) {
+      playerData.displayName = remote.displayName;
+    }
+
+    // Perbarui HUD & Model 3D Bots secara langsung
+    if (typeof updateHUD === 'function') updateHUD();
+    if (typeof spawnEquippedCompanions === 'function' && (playerData.inventory.length !== prevInvLen)) {
+      spawnEquippedCompanions();
+    }
+    if (document.getElementById('modal-bots')?.style.display === 'flex' && typeof renderBotClashInventory === 'function') {
+      renderBotClashInventory();
+    }
+
+    // Bunyikan efek suara hadiah jika ada kiriman baru dari Admin
+    if (playerData.coins > prevCoins || playerData.diamonds > prevDiamonds || playerData.inventory.length > prevInvLen) {
+      if (typeof SoundFX !== 'undefined') SoundFX.reward();
+    }
+  });
+}
+
+// Jalankan otomatis begitu player berhasil masuk ke dunia game
+setInterval(() => {
+  if (db && playerData && playerData.username && !playerAccountListenerStarted) {
+    startRealtimeAccountSync();
+  }
+}, 1000);
